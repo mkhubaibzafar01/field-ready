@@ -1,0 +1,4 @@
+Copy these three onnxruntime-web files into this folder (all from the same version):
+  ort.wasm.min.js
+  ort-wasm-simd-threaded.mjs
+  ort-wasm-simd-threaded.wasm

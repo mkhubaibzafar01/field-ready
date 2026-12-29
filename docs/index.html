@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Field-Ready Leaf Check</title>
+  <meta name="description" content="Research prototype that suggests a crop and leaf condition from one photo. It runs in the browser, works offline and never uploads the photo.">
+
+  <!-- Security policy: the browser itself blocks any request that is not to this app's own files.
+       'wasm-unsafe-eval' only allows WebAssembly, which ONNX Runtime needs. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'">
+
+  <meta name="theme-color" content="#166534" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f3d22" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Drawings that are reused below with <use href="#...">. They are never shown on their own. -->
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="leaf" viewBox="0 0 100 100">
+    <path class="leaf-body" d="M20 80C4 42 36 8 91 9C93 62 60 96 20 80Z"/>
+    <path class="leaf-vein" d="M8 92L76 24M34 66L31 40M47 53L46 27M60 40L61 20M34 66L60 70M47 53L74 55M60 40L80 40"/>
+  </symbol>
+  <symbol id="yes" viewBox="0 0 20 20">
+    <circle class="yes-disc" cx="10" cy="10" r="10"/><path class="mark" d="M5.5 10.5l3 3 6-6.5"/>
+  </symbol>
+  <symbol id="no" viewBox="0 0 20 20">
+    <circle class="no-disc" cx="10" cy="10" r="10"/><path class="mark" d="M6.5 6.5l7 7m0-7l-7 7"/>
+  </symbol>
+</svg>
+
+<header class="band">
+  <div class="wrap band-in">
+    <svg class="logo" aria-hidden="true"><use href="#leaf"/></svg>
+    <div class="band-text">
+      <h1 data-i18n="title">Field-Ready Leaf Check</h1>
+      <p data-i18n="tagline">Research prototype. Suggests a crop and condition from one leaf photo.</p>
+    </div>
+    <button class="lang" id="langBtn" type="button" lang="ur">اردو</button>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- ===== 1. Choose a photo ===== -->
+  <section class="card check" aria-labelledby="h-check">
+    <div class="chips">
+      <span class="chip" id="modelChip" role="status"><i class="dot"></i><span id="modelTxt">Loading model…</span></span>
+      <span class="chip" id="netChip"><i class="dot"></i><span id="netTxt">Online</span></span>
+    </div>
+
+    <div class="message error" id="modelError" role="alert" hidden>
+      <p id="modelErrorTxt"></p>
+      <button class="link" id="retryBtn" type="button" data-i18n="retry">Try again</button>
+    </div>
+
+    <h2 id="h-check" data-i18n="checkTitle">Check a leaf</h2>
+
+    <div class="frame" id="frame">
+      <div class="guide" id="guide">
+        <svg class="guide-leaf" aria-hidden="true"><use href="#leaf"/></svg>
+        <p data-i18n="guide">One leaf, filling the frame</p>
+      </div>
+      <img id="preview" alt="" hidden>
+      <i class="corner c1"></i><i class="corner c2"></i><i class="corner c3"></i><i class="corner c4"></i>
+    </div>
+
+    <p class="message" id="photoMsg" role="status" hidden></p>
+
+    <div class="actions">
+      <button class="btn primary" id="camBtn" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        <span data-i18n="camera">Take photo</span>
+      </button>
+      <button class="btn secondary" id="pickBtn" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4"/><circle cx="15.5" cy="9" r="1.2"/></svg>
+        <span data-i18n="pick">Choose image</span>
+      </button>
+      <!-- The buttons above open these two inputs. -->
+      <input type="file" id="camInput" accept="image/*" capture="environment" aria-labelledby="camBtn" hidden>
+      <input type="file" id="pickInput" accept="image/*" aria-labelledby="pickBtn" hidden>
+    </div>
+    <p class="small desktop-only" data-i18n="dropHint">You can also drop an image on this page or paste one.</p>
+  </section>
+
+  <!-- ===== 2. Result (filled in by app.js) ===== -->
+  <div id="resultRegion" aria-live="polite">
+    <section class="card" id="result" aria-labelledby="resCond" hidden>
+      <p class="crop" id="resCrop"></p>
+      <div class="headline">
+        <h2 class="cond" id="resCond"></h2>
+        <p class="score" id="resScore"></p>
+      </div>
+      <p class="message" id="resNote"></p>
+      <ul class="notes" id="resNotes"></ul>
+
+      <h3 id="barsTitle"></h3>
+      <ol class="bars" id="bars"></ol>
+      <p class="small" data-i18n="scoreNote"></p>
+
+      <div class="seen">
+        <canvas id="seen" width="160" height="160" role="img" aria-labelledby="seenTitle"></canvas>
+        <div>
+          <h3 id="seenTitle" data-i18n="seenTitle">What the model sees</h3>
+          <p class="small" data-i18n="seenText"></p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ===== 3. Limits: always visible ===== -->
+  <section class="limits" aria-labelledby="h-limits">
+    <h2 id="h-limits" data-i18n="limitsTitle">Not a diagnosis</h2>
+    <p data-i18n="limits"></p>
+  </section>
+
+  <!-- ===== 4. Photo tips ===== -->
+  <section class="card" aria-labelledby="h-tips">
+    <h2 id="h-tips" data-i18n="tipsTitle">What makes a good photo</h2>
+    <ul class="tips">
+      <li>
+        <svg viewBox="0 0 120 80" aria-hidden="true">
+          <use href="#leaf" x="23" y="3" width="74" height="74"/><use href="#yes" x="97" y="57" width="18" height="18"/>
+        </svg>
+        <span data-i18n="tipGood">One leaf, close up, in good light</span>
+      </li>
+      <li>
+        <svg viewBox="0 0 120 80" aria-hidden="true">
+          <path class="ground" d="M0 64h120"/><path class="stem" d="M60 64V36"/>
+          <use href="#leaf" x="59" y="30" width="16" height="16"/><use href="#leaf" x="59" y="42" width="14" height="14"/>
+          <use href="#no" x="97" y="57" width="18" height="18"/>
+        </svg>
+        <span data-i18n="tipFar">Not from far away</span>
+      </li>
+      <li>
+        <svg viewBox="0 0 120 80" aria-hidden="true">
+          <use href="#leaf" x="6" y="6" width="38" height="38"/><use href="#leaf" x="42" y="2" width="38" height="38"/>
+          <use href="#leaf" x="76" y="10" width="38" height="38"/><use href="#leaf" x="22" y="38" width="38" height="38"/>
+          <use href="#leaf" x="58" y="38" width="38" height="38"/><use href="#no" x="97" y="57" width="18" height="18"/>
+        </svg>
+        <span data-i18n="tipMany">Not many leaves at once</span>
+      </li>
+      <li>
+        <svg viewBox="0 0 120 80" aria-hidden="true">
+          <use href="#leaf" x="23" y="3" width="74" height="74"/>
+          <rect class="stamp" x="16" y="30" width="88" height="20" rx="3"/><path class="stamp-text" d="M24 40h16m5 0h26m5 0h20"/>
+          <use href="#no" x="97" y="57" width="18" height="18"/>
+        </svg>
+        <span data-i18n="tipText">No text or watermarks</span>
+      </li>
+    </ul>
+  </section>
+
+  <!-- ===== 5. Research ===== -->
+  <section class="card" aria-labelledby="h-research">
+    <h2 id="h-research" data-i18n="resTitle">Research results</h2>
+    <p data-i18n="resIntro"></p>
+    <p class="small" data-i18n="f1Help"></p>
+
+    <figure>
+      <ul class="legend">
+        <li><svg viewBox="0 0 34 12" aria-hidden="true"><path class="line lab" d="M0 6h34"/><circle class="dot-lab" cx="17" cy="6" r="4.5"/></svg><span data-i18n="lgLab"></span></li>
+        <li><svg viewBox="0 0 34 12" aria-hidden="true"><path class="line img" d="M0 6h34"/><rect class="dot-img" x="13" y="2" width="8" height="8"/></svg><span data-i18n="lgImg"></span></li>
+      </ul>
+      <p class="axis" data-i18n="axisY"></p>
+      <svg id="chart" role="img"></svg>
+      <figcaption class="axis center" data-i18n="axisX"></figcaption>
+    </figure>
+
+    <dl class="facts">
+      <div><dt>0.961</dt><dd data-i18n="fact1"></dd></div>
+      <div><dt>0.122</dt><dd data-i18n="fact2"></dd></div>
+      <div><dt>0.435</dt><dd data-i18n="fact3"></dd></div>
+    </dl>
+  </section>
+
+  <!-- ===== 6. Reference information ===== -->
+  <section class="card folds">
+    <details>
+      <summary data-i18n="classesTitle">Supported plants and conditions (27)</summary>
+      <p class="small" data-i18n="classesNote"></p>
+      <dl class="classes" id="classList"></dl>
+    </details>
+    <details>
+      <summary data-i18n="aboutTitle">About, privacy and credits</summary>
+      <h3 data-i18n="privacyTitle"></h3>
+      <p data-i18n="privacy"></p>
+      <h3 data-i18n="creditsTitle"></h3>
+      <ul class="plain">
+        <li data-i18n="creditPV"></li>
+        <li data-i18n="creditPD"></li>
+        <li data-i18n="creditMN"></li>
+        <li data-i18n="creditORT"></li>
+      </ul>
+      <h3 data-i18n="aiTitle"></h3>
+      <p data-i18n="ai"></p>
+    </details>
+  </section>
+</main>
+
+<noscript><p class="wrap">This app needs JavaScript, because the model runs inside your browser.</p></noscript>
+<script src="app.js"></script>
+</body>
+</html>
